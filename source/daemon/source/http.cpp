@@ -534,10 +534,14 @@ static bool release_digest(std::string &digest) {
 // update.allow_unverified is on.
 static bool verify_download(const std::string &url, const char *path,
                             std::string &digest) {
-  if (sha256_file(path, digest) < 0) {
+  char hashed[65];
+
+  if (sha256_file(path, hashed) < 0) {
     hen_log(ERROR, "[Update] Could not hash %s", path);
     return false;
   }
+
+  digest = hashed;
 
   Downloader downloader;
   std::string text;
@@ -552,7 +556,7 @@ static bool verify_download(const std::string &url, const char *path,
       return true;
 
     hen_log(ERROR, "[Update] Checksum mismatch: expected %s, got %s",
-            expected.c_str(), digest);
+            expected.c_str(), digest.c_str());
     return false;
   }
 
