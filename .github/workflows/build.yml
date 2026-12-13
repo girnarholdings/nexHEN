@@ -166,11 +166,14 @@ jobs:
         run: ./source/build_project.sh ${{ matrix.console }} --no-color < /dev/null
 
       - name: Checksums
+        env:
+          FILES: ${{ matrix.files }}
         run: |
           set -euo pipefail
-          for file in ${{ matrix.files }}; do
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
             sha256sum "$file" > "$file.sha256"
-          done
+          done <<< "$FILES"
 
       - name: Upload build
         uses: actions/upload-artifact@v4
