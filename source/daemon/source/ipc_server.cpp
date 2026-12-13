@@ -27,6 +27,7 @@ along with this program; see the file COPYING. If not, see
 #include "system.h"
 #include "system_includes.h"
 
+#include <cctype>
 #include <climits>
 #include <poll.h>
 
@@ -671,7 +672,81 @@ void answer_jailbreak(int client) {
   send_all(client, &zero, sizeof(zero));
 }
 
-void serve_client(int client, bool network) {
+namespace {
+
+bool remote_enabled() { return config_enabled("ipc.remote"); }
+
+std::string remote_token() {
+  const std::string token = trim_text(read_text_file(IPC_TOKEN_FILE));
+
+  if (token.size() < 16 || token.size() > 128)
+    return {};
+
+  for (char c : token)
+    if (!isxdigit((unsigned char)c))
+      return {};
+
+  return token;
+}
+
+bool same_text(const std::string &a, const std::string &b) {
+  if (a.size() != b.size())
+    return false;
+
+  unsigned char difference = 0;
+
+  for (size_t i = 0; i < a.size(); ++i)
+    difference |= (unsigned char)(a[i] ^ b[i]);
+
+  return !difference;
+}
+
+// Non-loopback clients must send "NEXHEN <token>\n" and wait for "OK\n"
+// before the normal protocol starts.
+bool authenticate(int client, const std::string &token) {
+  timeval timeout{};
+
+  timeout.tv_sec = 3;
+  setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+
+  std::string line;
+
+  for (;;) {
+    char c;
+
+    const ssize_t count = recv(client, &c, 1, 0);
+
+    if (!count)
+      return false;
+
+    if (count < 0) {
+      if (errno == EINTR)
+        continue;
+
+      return false;
+    }
+
+    if (c == '\n')
+      break;
+
+    if (c != '\r' && line.size() < 192)
+      line.push_back(c);
+  }
+
+  const bool ok = same_text(line, "NEXHEN " + token);
+  const char *reply = ok ? "OK\n" : "DENIED\n";
+
+  send_all(client, reply, strlen(reply));
+
+  if (!ok)
+    hen_log(WARN, "[IPC] Rejected a remote client: bad or missing token");
+
+  return ok;
+}
+
+} // namespace
+
+void serve_client(int client, bool network, bool loopback) {
   timeval timeout{};
 
   timeout.tv_sec = IPC_SERVER_TIMEOUT;
@@ -683,6 +758,15 @@ void serve_client(int client, bool network) {
 
   setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
 #endif
+
+  if (network && !loopback) {
+    const std::string token = remote_token();
+
+    if (token.empty() || !authenticate(client, token)) {
+      close(client);
+      return;
+    }
+  }
 
   Reader reader{client};
 
@@ -744,6 +828,15 @@ void serve_client(int client, bool network) {
     return;
   }
 
+  if (network && !loopback && command->id == INSTALL_PKG &&
+      !config_enabled("ipc.remote_install")) {
+    hen_log(WARN, "[IPC] Remote INSTALL_PKG refused; ipc.remote_install is off");
+    send_reply(client, fail("Remote package install is disabled"));
+    close(client);
+
+    return;
+  }
+
   Reply reply = read_arguments(reader, *command, request)
                     ? command->run(request)
                     : fail(usage(*command));
@@ -778,11 +871,17 @@ void serve_client(int client, bool network) {
 
 enum class Accepted { Client, Retry, Dead };
 
-static Accepted take_client(int listener, int &client, int &failures) {
-  client = accept(listener, nullptr, nullptr);
+static Accepted take_client(int listener, int &client, bool &loopback,
+                            int &failures) {
+  sockaddr_in peer{};
+  socklen_t length = sizeof(peer);
+
+  client = accept(listener, reinterpret_cast<sockaddr *>(&peer), &length);
 
   if (client >= 0) {
     failures = 0;
+    loopback = peer.sin_family == AF_INET &&
+               (ntohl(peer.sin_addr.s_addr) >> 24) == 127;
 
     return Accepted::Client;
   }
@@ -808,10 +907,26 @@ static Accepted take_client(int listener, int &client, int &failures) {
 }
 
 bool ipc_listen(IpcListeners &listeners) {
-  listeners.network = listen_on(INADDR_ANY, PORT, 4, true);
+  bool remote = remote_enabled();
+  const std::string token = remote_token();
+
+  if (remote && token.empty()) {
+    hen_log(ERROR,
+            "[IPC] ipc.remote is on but %s is missing or invalid (16+ hex); "
+            "remote management stays off",
+            IPC_TOKEN_FILE);
+
+    remote = false;
+  }
+
+  listeners.network = listen_on(remote ? INADDR_ANY : INADDR_LOOPBACK, PORT, 4,
+                                true);
 
   if (listeners.network < 0)
     return false;
+
+  hen_log(INFO, "[IPC] Management port %d bound to %s", PORT,
+          remote ? "the network (token required)" : "loopback only");
 
   listeners.local = listen_on(INADDR_LOOPBACK, LOCAL_PORT, 4, true);
 
@@ -880,13 +995,14 @@ void ipc_serve(const IpcListeners &listeners) {
       }
 
       int client;
-      Accepted taken = take_client(fds[i], client, failures);
+      bool loopback = false;
+      Accepted taken = take_client(fds[i], client, loopback, failures);
 
       if (taken == Accepted::Dead)
         return;
 
       if (taken == Accepted::Client)
-        serve_client(client, i == 0);
+        serve_client(client, i == 0, loopback);
     }
   }
 }

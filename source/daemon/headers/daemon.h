@@ -29,9 +29,16 @@ along with this program; see the file COPYING. If not, see
 #include "nineS.hpp"
 #include "pkg.h"
 
+#ifndef NEXHEN_UPDATE_REPO
+#define NEXHEN_UPDATE_REPO "ItsJokerZz/nexHEN"
+#endif
+
 #define UPDATE_URL                                                             \
-  "https://github.com/ItsJokerZz/nexHEN/releases/latest/download/" NAME        \
+  "https://github.com/" NEXHEN_UPDATE_REPO "/releases/latest/download/" NAME   \
   "-" PLATFORM_NAME ".elf"
+
+#define UPDATE_API_URL                                                         \
+  "https://api.github.com/repos/" NEXHEN_UPDATE_REPO "/releases/latest"
 
 struct IpcListeners {
   int network = -1;
@@ -159,7 +166,8 @@ public:
 
 bool start_update(const std::string &url, std::string &message);
 void start_update_check();
-bool apply_update(const char *path, std::string &message);
+bool apply_update(const char *path, std::string &message,
+                  const char *digest = nullptr);
 
 #ifdef __ORBIS__
 

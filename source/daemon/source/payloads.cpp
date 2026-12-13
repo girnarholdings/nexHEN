@@ -16,15 +16,19 @@ along with this program; see the file COPYING. If not, see
 <http://www.gnu.org/licenses/>.
 */
 
+#include "config.h"
 #include "daemon.h"
 #include "globals.h"
 #include "log.h"
 #include "payload.h"
 #include "process.h"
+#include "sha256.h"
 #include "system.h"
 #include "system_includes.h"
 
 #include "xml.h"
+
+#include <cctype>
 
 static pid_t payload_pid(const std::string &name,
                          const std::vector<process_info> &processes);
@@ -633,11 +637,69 @@ bool launch_payload(const std::string &name, const std::string &requested,
   return forward_payload(name, image.data, image.size, message);
 }
 
+static std::map<std::string, std::string> autoload_hashes() {
+  std::map<std::string, std::string> hashes;
+  const std::string text = read_text_file(PAYLOAD_HASHES);
+  size_t at = 0;
+
+  while (at < text.size()) {
+    size_t stop = text.find('\n', at);
+
+    if (stop == std::string::npos)
+      stop = text.size();
+
+    std::string line = trim_text(text.substr(at, stop - at));
+
+    at = stop + 1;
+
+    if (line.empty() || line.front() == ';' || line.front() == '#')
+      continue;
+
+    const size_t gap = line.find_first_of(" \t");
+
+    if (gap == std::string::npos)
+      continue;
+
+    std::string hash = line.substr(0, gap);
+
+    for (char &c : hash)
+      c = (char)tolower((unsigned char)c);
+
+    const std::string name = trim_text(line.substr(gap));
+
+    if (hash.size() == 64 && !name.empty())
+      hashes[name] = hash;
+  }
+
+  return hashes;
+}
+
+static bool autoload_allowed() {
+  if (!config_enabled("payloads.autoload")) {
+    hen_log(INFO, "[Payload] payloads.autoload is off; nothing autoloads");
+    return false;
+  }
+
+  if (path_exists(SKIP_AUTOLOAD)) {
+    hen_log(INFO, "[Payload] %s exists; autoload is skipped this boot",
+            SKIP_AUTOLOAD);
+    return false;
+  }
+
+  return true;
+}
+
 static void autoload() {
+  if (!autoload_allowed())
+    return;
+
   init_payload_ini();
   await_storage_scan();
 
   const std::vector<payload_entry> entries = payload_entries();
+  const bool require_hash = config_enabled("payloads.require_hash");
+  const std::map<std::string, std::string> hashes =
+      require_hash ? autoload_hashes() : std::map<std::string, std::string>{};
 
   for (const std::string &name : sort_payloads(payload_files())) {
     if (!entry_auto(entries, name))
@@ -649,6 +711,24 @@ static void autoload() {
       hen_log(DEBUG, "[Payload] Autoload skips %s: already running as PID %d",
               name.c_str(), (int)running);
       continue;
+    }
+
+    if (require_hash) {
+      const auto allowed = hashes.find(name);
+      char digest[65];
+
+      if (allowed == hashes.end()) {
+        hen_log(FAIL, "[Payload] Autoload skips %s: no entry in %s",
+                name.c_str(), PAYLOAD_HASHES);
+        continue;
+      }
+
+      if (sha256_file(payload_path(name).c_str(), digest) < 0 ||
+          strcasecmp(digest, allowed->second.c_str())) {
+        hen_log(FAIL, "[Payload] Autoload skips %s: checksum mismatch",
+                name.c_str());
+        continue;
+      }
     }
 
     std::string message;

@@ -17,12 +17,16 @@ along with this program; see the file COPYING. If not, see
 <http://www.gnu.org/licenses/>.
 */
 
+#include "config.h"
 #include "globals.h"
 #include "log.h"
 #include "payload.h"
 #include "sdk_defs.h"
+#include "sha256.h"
 #include "system.h"
 #include "system_includes.h"
+
+#include <cctype>
 
 #include "daemon.h"
 
@@ -476,19 +480,114 @@ static bool download_to(const char *url, const char *path) {
   return downloader.fetch(url, path, false);
 }
 
+static bool checksum_text(const std::string &text, std::string &digest) {
+  digest.clear();
+
+  for (size_t i = 0; i + 64 <= text.size();) {
+    size_t length = 0;
+
+    while (i + length < text.size() &&
+           isxdigit((unsigned char)text[i + length]))
+      ++length;
+
+    if (length == 64) {
+      digest = text.substr(i, 64);
+
+      for (char &c : digest)
+        c = (char)tolower((unsigned char)c);
+
+      return true;
+    }
+
+    ++i;
+  }
+
+  return false;
+}
+
+// GitHub publishes a sha256 digest for every release asset. The latest release
+// JSON is fetched when the release carries no <asset>.sha256 file.
+static bool release_digest(std::string &digest) {
+  const std::string asset = NAME "-" PLATFORM_NAME ".elf";
+  Downloader downloader;
+  std::string text;
+
+  if (!downloader.fetch_text(UPDATE_API_URL, text, 256u * 1024u))
+    return false;
+
+  const size_t at = text.find("\"" + asset + "\"");
+
+  if (at == std::string::npos)
+    return false;
+
+  const size_t key = text.find("\"digest\"", at);
+  const size_t next = text.find("\"name\"", at + asset.size() + 2);
+
+  if (key == std::string::npos || (next != std::string::npos && key > next))
+    return false;
+
+  return checksum_text(text.substr(key), digest);
+}
+
+// The checksum is fetched next to the asset (<url>.sha256), or from the latest
+// release on GitHub. A download with neither is only accepted when
+// update.allow_unverified is on.
+static bool verify_download(const std::string &url, const char *path,
+                            std::string &digest) {
+  if (sha256_file(path, digest) < 0) {
+    hen_log(ERROR, "[Update] Could not hash %s", path);
+    return false;
+  }
+
+  Downloader downloader;
+  std::string text;
+  std::string expected;
+
+  const bool sidecar =
+      downloader.fetch_text((url + ".sha256").c_str(), text, 4096) &&
+      checksum_text(text, expected);
+
+  if (sidecar || release_digest(expected)) {
+    if (expected == digest)
+      return true;
+
+    hen_log(ERROR, "[Update] Checksum mismatch: expected %s, got %s",
+            expected.c_str(), digest);
+    return false;
+  }
+
+  if (config_enabled("update.allow_unverified")) {
+    hen_log(WARN,
+            "[Update] No checksum for %s; accepting it because "
+            "update.allow_unverified is on",
+            url.c_str());
+    return true;
+  }
+
+  hen_log(ERROR,
+          "[Update] No checksum for %s beside the asset or in the release "
+          "metadata; refusing the update",
+          url.c_str());
+  return false;
+}
+
 static std::atomic<bool> update_running{false};
 static std::string update_source;
 
 static void *update_thread(void *) {
   std::string url = update_source;
   std::string message;
+  std::string digest;
 
   hen_log(INFO, "[Update] Downloading %s", url.c_str());
   notify("Downloading the latest " NAME_SYM "...");
 
   if (!download_to(url.c_str(), UPDATE_FILE ".tmp")) {
     notify("The update download failed");
-  } else if (!apply_update(UPDATE_FILE ".tmp", message)) {
+  } else if (!verify_download(url, UPDATE_FILE ".tmp", digest)) {
+    notify("The update has no valid checksum; install it by hand");
+    remove(UPDATE_FILE ".tmp");
+  } else if (!apply_update(UPDATE_FILE ".tmp", message, digest.c_str())) {
     hen_log(INFO, "[Update] %s", message.c_str());
     notify("%s", message.c_str());
     remove(UPDATE_FILE ".tmp");
@@ -571,6 +670,11 @@ static void *update_check_thread(void *) {
 }
 
 void start_update_check() {
+  if (!config_enabled("update.auto")) {
+    hen_log(INFO, "[Update] update.auto is off; not checking for releases");
+    return;
+  }
+
   if (!access(UPDATE_CHECKED_MARKER, F_OK) ||
       !touch_file(UPDATE_CHECKED_MARKER))
     return;

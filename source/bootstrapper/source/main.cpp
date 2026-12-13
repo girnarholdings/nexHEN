@@ -23,6 +23,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "payload.h"
 #include "process.h"
+#include "sha256.h"
 #include "shellui.h"
 #include "system.h"
 #include "system_includes.h"
@@ -183,12 +184,48 @@ static void extract_icon_pack(const uint8_t *data, size_t size,
 
 static void log_line(const char *line) { hen_log(INFO, "%s", line); }
 
+static bool update_checksum_ok(bool &sidecar) {
+  char digest[65];
+
+  sidecar = fsize(UPDATE_SUM) > 0;
+
+  if (!sidecar)
+    return false;
+
+  if (sha256_file(UPDATE_FILE, digest) < 0)
+    return false;
+
+  const std::string text = trim_text(read_text_file(UPDATE_SUM));
+
+  return text.size() >= 64 &&
+         !strncasecmp(text.c_str(), digest, sizeof(digest) - 1);
+}
+
 static bool launch_latest() {
   std::vector<uint8_t> image;
 
   if (!config_enabled("debug.load_latest")) {
     hen_log(INFO,
             "[Update] debug.load_latest is off; " UPDATE_FILE " is not loaded");
+    return false;
+  }
+
+  bool sidecar = false;
+
+  if (!update_checksum_ok(sidecar)) {
+    if (sidecar) {
+      hen_log(ERROR,
+              "[Update] %s does not match %s; removing both", UPDATE_FILE,
+              UPDATE_SUM);
+
+      unlink(UPDATE_FILE);
+      unlink(UPDATE_SUM);
+    } else if (path_exists(UPDATE_FILE)) {
+      hen_log(WARN,
+              "[Update] %s has no %s; it is not loaded (install it by hand)",
+              UPDATE_FILE, UPDATE_SUM);
+    }
+
     return false;
   }
 

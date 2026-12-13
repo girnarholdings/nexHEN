@@ -158,6 +158,12 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `cheats.source` | Cheat Source: `0` etaHEN, `1` GoldHEN, `2` OnionHEN | PS4 `1`, PS5 `0` |
 | `datetime.source` | Update Source: `0` Network, `1` Fake Date | `0` |
 | `datetime.auto` | Update at Startup: `0` Off, `1` On | `0` |
+| `ipc.remote` | Also listen on the network. Needs 16+ hex characters in `/data/nexHEN/ipc.token`; remote clients send `NEXHEN <token>` as their first line and wait for `OK`. Off means management is loopback only | `false` |
+| `ipc.remote_install` | Also accept `INSTALL_PKG` from non-loopback clients | `false` |
+| `update.auto` | Check GitHub for a newer release once per boot | `true` |
+| `update.allow_unverified` | Accept an update that has no checksum beside the asset and none in the release metadata | `false` |
+| `payloads.autoload` | Start the `?autoload` payloads when the HEN loads | `true` |
+| `payloads.require_hash` | Only autoload payloads whose name and SHA-256 are listed in `/data/nexHEN/payloads.sha256` | `false` |
 
 ### [general.debug]
 
@@ -200,6 +206,25 @@ manual-only.elf
 ```
 
 [Load at Startup](toolbox.md#pages) in the toolbox edits this file.
+
+### Autoload safety
+
+Three switches decide whether `?autoload` entries run at HEN load:
+
+| Control | Effect |
+| --- | --- |
+| `payloads.autoload` in `config.ini` | Turns all autoloading off when `false` |
+| `/data/nexHEN/skip-autoload` | One-boot skip: create the file before the HEN loads; delete it afterwards. It is never removed by nexHEN |
+| `payloads.require_hash` + `/data/nexHEN/payloads.sha256` | Only names with a matching SHA-256 line autoload |
+
+`payloads.sha256` is one line per payload, `hash  name` (the same shape as `sha256sum` output):
+
+```text
+9cd6d5958f12c15618aee76cd6458b78348378e4ae5fb2e1651306fe69ba0eda  linux-2048mb.elf
+```
+
+Manual launches from the toolbox or the IPC are never affected by these
+switches.
 
 ## plugins.ini
 

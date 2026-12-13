@@ -81,6 +81,10 @@ static inline void hen_tmp_prepare() {
 #define PAYLOADS_INI HEN_DIRECTORY "payloads.ini"
 #define PLUGINS_INI HEN_DIRECTORY "plugins.ini"
 #define UPDATE_FILE HEN_DIRECTORY "latest.elf"
+#define UPDATE_SUM UPDATE_FILE ".sha256"
+#define IPC_TOKEN_FILE HEN_DIRECTORY "ipc.token"
+#define SKIP_AUTOLOAD HEN_DIRECTORY "skip-autoload"
+#define PAYLOAD_HASHES HEN_DIRECTORY "payloads.sha256"
 
 #define ASSETS_DIR HEN_DIRECTORY "assets/"
 #define ICONS_DIR ASSETS_DIR "icons/"

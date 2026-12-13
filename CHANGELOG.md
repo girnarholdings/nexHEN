@@ -21,6 +21,22 @@ along with this program; see the file COPYING. If not, see
 Every release of nexHEN, newest first. Changes apply to both consoles unless marked **PS4** or **PS5**.
 
 <details>
+<summary><strong>Unreleased</strong></summary>
+
+### Security
+
+- The management port `9028` now binds `127.0.0.1` only. Setting `ipc.remote` binds the network as well, and every non-loopback client must first send `NEXHEN <token>` using the token in `/data/nexHEN/ipc.token` and receive `OK`. `INSTALL_PKG` from the network needs `ipc.remote_install` too, so a LAN peer can no longer jailbreak, exit or unjail games, or install packages on an unfirewalled console.
+- The updater checks every download against the release's `<asset>.sha256`, or the digest GitHub reports for the asset when the release carries no sidecar file, before it is accepted. The digest is kept beside `latest.elf` and the bootstrapper re-checks it before booting a saved update. An update with neither checksum is refused and reported in the toolbox; `update.allow_unverified` restores the previous behaviour.
+- `update.auto` turns the once-per-boot release check off.
+- Autoloading gained a master switch (`payloads.autoload`), a one-boot skip file (`/data/nexHEN/skip-autoload`) and an optional hash allowlist (`payloads.require_hash` with `/data/nexHEN/payloads.sha256`), so an autoload payload can no longer run at every boot with no way out. Manual launches are unaffected.
+
+### Build
+
+- Releases can be cut from a fork: `make REPO=owner/name` (and the build workflow) sets the repository the updater reads, and CI now writes a `.sha256` next to every artifact.
+
+</details>
+
+<details>
 <summary><strong>v1.10</strong></summary>
 
 ### Package installer

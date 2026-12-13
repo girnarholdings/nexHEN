@@ -198,7 +198,8 @@ bool mount_drives(bool wanted, std::string &message) {
 #endif
 }
 
-bool apply_update(const char *path, std::string &message) {
+bool apply_update(const char *path, std::string &message,
+                  const char *digest) {
 #ifdef __ORBIS__
   if (!config_enabled("services.elfldr")) {
     message = "Enable ELF Loader before updating";
@@ -234,6 +235,19 @@ bool apply_update(const char *path, std::string &message) {
     hen_log(WARN,
             "[Update] Could not keep the update as " UPDATE_FILE ": errno=%d",
             errno);
+
+  if (digest && *digest) {
+    const std::string text =
+        std::string(digest) + "  " NAME "-" PLATFORM_NAME ".elf\n";
+
+    if (!write_asset(UPDATE_SUM, (const uint8_t *)text.data(), text.size()))
+      hen_log(WARN, "[Update] Could not write %s; the next boot will not "
+                    "load this update",
+              UPDATE_SUM);
+  } else {
+    hen_log(WARN, "[Update] No checksum for %s; it will not be loaded at boot",
+            UPDATE_FILE);
+  }
 
   notify("Starting the update...");
 

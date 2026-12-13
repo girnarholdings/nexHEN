@@ -106,7 +106,7 @@ Everything works on both consoles unless it is marked **PS4** or **PS5**.
 - Native pages in the system Settings and the quick menu, reachable from anywhere with a controller shortcut.
 - Close the running app, reload ShellUI or restart nexHEN without rebooting.
 - The console's own Debug Settings and Debug Menu.
-- Built-in updater. It checks for a new release once per boot and lets you know when one is out, ready to download from the toolbox.
+- Built-in updater. It checks for a new release once per boot and lets you know when one is out, ready to download from the toolbox. Downloads are checked against the `.sha256` published next to the release asset, or the digest GitHub reports for it, and the saved update is checked again before it boots; an update with no checksum is refused unless `update.allow_unverified` is on.
 
 > [!NOTE]
 > Before v1.05 the updater downloaded from a testing repository instead of the official nexHEN releases. This is fixed in v1.05, and the testing repository is kept up to date until 2027 so older versions can still update.
@@ -218,6 +218,13 @@ nexHEN is made by [ItsJokerZz](https://github.com/ItsJokerZz), standing on the s
 | [elfldr](https://github.com/ps-payload-dev/elfldr), [NineS](https://github.com/ps-payload-dev/NineS), kstuff ([kstuff-ng](https://github.com/EchoStretch/kstuff-ng)) | Loading payloads, injection and kernel patches |
 | [MinHook](https://github.com/TsudaKageyu/minhook), [nlohmann/json](https://github.com/nlohmann/json), [TinyXML-2](https://github.com/leethomason/tinyxml2), [tiny-AES-c](https://github.com/kokke/tiny-AES-c), [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | Hooks, JSON, XML, AES and compression |
 | [psdevwiki.com](https://www.psdevwiki.com) | Documentation |
+
+## Security
+
+- **Management is loopback only by default.** The IPC port `9028` binds `127.0.0.1`, so homebrew on the console keeps working and nothing on the LAN can reach it. Setting `ipc.remote = true` binds the network too, but then every non-loopback client must send `NEXHEN <token>` as its first line (token from `/data/nexHEN/ipc.token`, 16+ hex characters) and wait for `OK`. `INSTALL_PKG` from the network needs `ipc.remote_install = true` as well.
+- **No shell or debug server by default.** `shsrv` (`2323`) and `gdbsrv` (`2159`) ship off; turn them on only while debugging.
+- **Verified updates.** Every download is hashed and compared with `<asset>.sha256` beside the release asset, or with the digest GitHub reports for that asset, and the saved `latest.elf` is re-checked before boot. `update.auto = false` stops the once-per-boot check.
+- **Autoload is opt-in and bounded.** `payloads.autoload`, `/data/nexHEN/skip-autoload` and `payloads.require_hash` (with `/data/nexHEN/payloads.sha256`) gate what runs at HEN load.
 
 ## Support
 

@@ -57,6 +57,9 @@ CA_OBJ       := $(OBJ)/ca-roots.pem.o
 
 INCFLAGS     := $(addprefix -I,$(shell find $(SHAREDDAEMON) -type d -name headers)) -I$(SHAREDINC) $(addprefix -I,$(DEPS_INC))
 
+REPO         ?= ItsJokerZz/nexHEN
+REPO_FLAG    := -DNEXHEN_UPDATE_REPO=\"$(REPO)\"
+
 PCH          := $(OBJ)/system_includes.h.pch
 PCHFLAGS     := -include-pch $(PCH)
 
@@ -71,7 +74,7 @@ BLOB_OBJCOPY := $(OBJCOPY)
 BLOB_FLAGS   := --rename-section .data=.rodata,alloc,load,readonly,data,contents
 
 INCFLAGS     += -I$(KSTUFF_DIR)/headers
-BASEFLAGS    := -fPIC -Oz $(if $(DEBUG),-g) -Wall -Werror -mstackrealign -ffunction-sections -fdata-sections $(INCFLAGS) -MMD -MP
+BASEFLAGS    := -fPIC -Oz $(if $(DEBUG),-g) -Wall -Werror -mstackrealign -ffunction-sections -fdata-sections $(INCFLAGS) $(REPO_FLAG) -MMD -MP
 CFLAGS       := $(BASEFLAGS) -std=gnu11
 CXXFLAGS     := $(BASEFLAGS) -std=c++2b -fno-exceptions -fno-rtti
 LIBS         := -Wl,--start-group $(COMMONLIB) $(KSTUFFLIB) $(PTRACELIB) -Wl,--end-group -lkernel_sys -lpthread -lSceSystemService -lSceUserService -lSceSysmodule
@@ -82,7 +85,7 @@ else
 BLOB_OBJCOPY := objcopy
 BLOB_FLAGS   :=
 
-BASEFLAGS    := -Oz $(if $(DEBUG),-g) -Wall -Werror -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti $(INCFLAGS) -MMD -MP
+BASEFLAGS    := -Oz $(if $(DEBUG),-g) -Wall -Werror -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti $(INCFLAGS) $(REPO_FLAG) -MMD -MP
 CXXFLAGS     := $(BASEFLAGS) -std=c++2b
 LIBS         := -Wl,--gc-sections $(COMMONLIB) $(PTRACELIB) -lkernel_sys -lSceNotification -lSceSystemService -lSceSysCore -lSceUserService -lSceSysmodule -lSceNetCtl -lSceNet $(KERNEL_RW_WRAP)
 LINK_DEPS    := $(COMMONLIB) $(PTRACELIB)
